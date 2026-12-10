@@ -24,6 +24,12 @@ struct SubjectsView: View {
         subjects.filter { $0.isArchived == showingArchived }
     }
 
+    private func statuses(_ subject: Subject) -> [AttendanceStatus] {
+        subject.sessions
+            .filter { semester.includes($0.sessionDate) }
+            .flatMap { $0.units.map { $0.status } }
+    }
+
     var body: some View {
         NavigationStack {
             Group {
@@ -31,11 +37,28 @@ struct SubjectsView: View {
                     emptyState
                 } else {
                     List {
+                        if !showingArchived {
+                            ForEach(Subject.courseGroups(visible), id: \.name) { course in
+                                SubjectRow(
+                                    title: "\(course.name) combined",
+                                    meta: "\(course.subjects.count) subjects",
+                                    statuses: course.subjects.flatMap { statuses($0) },
+                                    // The strictest goal among the subjects, so the combined figure never looks safer than it is.
+                                    target: course.subjects.map(\.targetPercentage).max() ?? 75
+                                )
+                                .pastelRow(Pastel.subject(course.subjects[0].colorValue))
+                            }
+                        }
                         ForEach(visible) { subject in
                             Button {
                                 detailSubject = subject
                             } label: {
-                                SubjectRow(subject: subject, semester: semester)
+                                SubjectRow(
+                                    title: subject.name,
+                                    meta: [subject.code, subject.type, subject.teacherName].filter { !$0.isEmpty }.joined(separator: "  "),
+                                    statuses: statuses(subject),
+                                    target: subject.targetPercentage
+                                )
                             }
                             .buttonStyle(.plain)
                             .contextMenu {
@@ -144,24 +167,20 @@ struct SubjectsView: View {
 }
 
 private struct SubjectRow: View {
-    let subject: Subject
-    let semester: SemesterRange
+    let title: String
+    let meta: String
+    let statuses: [AttendanceStatus]
+    let target: Double
 
     var body: some View {
-        let summary = AttendanceCalculator.summary(
-            statuses: subject.sessions
-                .filter { semester.includes($0.sessionDate) }
-                .flatMap { $0.units.map { $0.status } },
-            target: subject.targetPercentage
-        )
+        let summary = AttendanceCalculator.summary(statuses: statuses, target: target)
         let hasData = summary.conducted > 0
-        let meta = [subject.code, subject.type, subject.teacherName].filter { !$0.isEmpty }.joined(separator: "  ")
         let progress = hasData ? min(max(summary.percentage, 0), 100) / 100 : 0
 
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(subject.name)
+                    Text(title)
                         .font(.system(.headline, design: .rounded).weight(.bold))
                         .foregroundStyle(Pastel.ink)
                         .lineLimit(2)

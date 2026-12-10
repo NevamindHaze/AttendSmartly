@@ -87,6 +87,20 @@ final class TimetableEntry {
     init() {}
 }
 
+extension Subject {
+    /// Subjects whose names share a first word ("VCP-II VSR Lab", "VCP-II Gynae") form one course.
+    /// Only courses with two or more subjects are returned, sorted by name.
+    static func courseGroups(_ subjects: [Subject]) -> [(name: String, subjects: [Subject])] {
+        func firstWord(_ s: Subject) -> String {
+            s.name.split(whereSeparator: \.isWhitespace).first.map(String.init) ?? ""
+        }
+        return Dictionary(grouping: subjects) { firstWord($0).lowercased() }
+            .filter { !$0.key.isEmpty && $0.value.count > 1 }
+            .map { (name: firstWord($0.value[0]), subjects: $0.value) }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+}
+
 extension TimetableEntry {
     /// Moves attendance records back to their class's subject. A class reassigned to another
     /// subject (or wrongly matched by the timetable scanner) used to leave its records behind,
