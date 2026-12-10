@@ -311,6 +311,7 @@ struct TimetableFormView: View {
         e.endDate = hasEndDate ? DateUtils.isoString(endDate) : ""
         do {
             try context.save()
+            try TimetableEntry.syncSessionSubjects(in: context)
             dismiss()
         } catch {
             errorText = error.localizedDescription
