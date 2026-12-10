@@ -14,6 +14,7 @@ struct BackupFile: Codable {
     var sessions: [BSession]?
     var units: [BUnit]?
     var holidays: [BHoliday]?
+    var events: [BEvent]?
     /// iOS only. The Android app ignores this key.
     var assignments: [BAssignment]?
 }
@@ -88,6 +89,21 @@ struct BHoliday: Codable {
     var date: String?
     var title: String?
     var notes: String?
+    /// Android v4 multi-day holidays: inclusive last day, blank for one day.
+    var endDate: String?
+}
+
+struct BEvent: Codable {
+    var id: Int?
+    var date: String?
+    var title: String?
+    var startTime: String?
+    var endTime: String?
+    var location: String?
+    var organizer: String?
+    var notes: String?
+    var createdAt: Int64?
+    var updatedAt: Int64?
 }
 
 struct BAssignment: Codable {
@@ -110,12 +126,14 @@ struct ImportResult {
     var sessions = 0
     var units = 0
     var holidays = 0
+    var events = 0
     var assignments = 0
     var skipped = 0
     var alreadyPresent = 0
 
     var summary: String {
         var text = "Imported \(subjects) subjects, \(entries) timetable entries, \(sessions) sessions, \(units) attendance units and \(holidays) holidays."
+        if events > 0 { text += " Also imported \(events) events." }
         if assignments > 0 { text += " Also imported \(assignments) assignments." }
         if alreadyPresent > 0 { text += " Left out \(alreadyPresent) items that were already in the app." }
         if skipped > 0 { text += " Skipped \(skipped) items that referenced missing data." }
@@ -170,6 +188,7 @@ enum BackupService {
         for u in try context.fetch(FetchDescriptor<AttendanceUnit>()) { context.delete(u) }
         for h in try context.fetch(FetchDescriptor<Holiday>()) { context.delete(h) }
         for a in try context.fetch(FetchDescriptor<Assignment>()) { context.delete(a) }
+        for e in try context.fetch(FetchDescriptor<AttendedEvent>()) { context.delete(e) }
         try context.save()
     }
 
@@ -202,14 +221,22 @@ enum BackupService {
         func key(_ name: String) -> String {
             name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         }
+        // A backup that names the type keeps "DAA" Lecture and "DAA" Lab apart.
         var existingByName: [String: Subject] = [:]
+        var existingByNameAndType: [String: Subject] = [:]
         for subject in try context.fetch(FetchDescriptor<Subject>()) {
             existingByName[key(subject.name)] = existingByName[key(subject.name)] ?? subject
+            let typed = key(subject.name) + "|" + key(subject.type)
+            existingByNameAndType[typed] = existingByNameAndType[typed] ?? subject
         }
         var reused = Set<UUID>()
 
         for (i, b) in (backup.subjects ?? []).enumerated() {
-            if let existing = existingByName[key(text(b.name, "Unnamed Subject"))] {
+            let name = key(text(b.name, "Unnamed Subject"))
+            let match = text(b.type).isEmpty
+                ? existingByName[name]
+                : existingByNameAndType[name + "|" + key(text(b.type))]
+            if let existing = match {
                 subjectMap[b.id ?? -(i + 1)] = existing
                 reused.insert(existing.id)
                 result.alreadyPresent += 1
@@ -300,17 +327,41 @@ enum BackupService {
             result.units += 1
         }
 
-        let existingHolidays = Set(try context.fetch(FetchDescriptor<Holiday>()).map { $0.date + "|" + key($0.title) })
+        var existingHolidays = Set(try context.fetch(FetchDescriptor<Holiday>()).map { $0.date + "|" + key($0.title) })
         for b in backup.holidays ?? [] {
-            let holidayDate = text(b.date, DateUtils.isoString(Date()))
-            if existingHolidays.contains(holidayDate + "|" + key(text(b.title, "Holiday"))) {
+            let title = text(b.title, "Holiday")
+            for holidayDate in holidayDays(from: text(b.date, DateUtils.isoString(Date())), to: text(b.endDate)) {
+                guard existingHolidays.insert(holidayDate + "|" + key(title)).inserted else {
+                    result.alreadyPresent += 1
+                    continue
+                }
+                let h = Holiday(date: holidayDate, title: title)
+                h.notes = text(b.notes)
+                context.insert(h)
+                result.holidays += 1
+            }
+        }
+
+        var existingEvents = Set(try context.fetch(FetchDescriptor<AttendedEvent>()).map {
+            [$0.date, key($0.title), $0.startTime, $0.endTime].joined(separator: "|")
+        })
+        for b in backup.events ?? [] {
+            let e = AttendedEvent(
+                date: text(b.date, DateUtils.isoString(Date())),
+                title: text(b.title, "Event"),
+                startTime: text(b.startTime, "09:00"),
+                endTime: text(b.endTime, "17:00")
+            )
+            guard existingEvents.insert([e.date, key(e.title), e.startTime, e.endTime].joined(separator: "|")).inserted else {
                 result.alreadyPresent += 1
                 continue
             }
-            let h = Holiday(date: holidayDate, title: text(b.title, "Holiday"))
-            h.notes = text(b.notes)
-            context.insert(h)
-            result.holidays += 1
+            e.location = text(b.location)
+            e.organizer = text(b.organizer)
+            e.notes = text(b.notes)
+            e.createdAt = date(fromMillis: b.createdAt)
+            context.insert(e)
+            result.events += 1
         }
 
         let existingAssignments = Set(try context.fetch(FetchDescriptor<Assignment>()).map {
@@ -344,11 +395,27 @@ enum BackupService {
         return result
     }
 
+    /// Every yyyy-MM-dd from `start` through `end` (inclusive). A blank or earlier
+    /// `end` means a single day. Capped like AddHolidayView so a bad date can't explode.
+    static func holidayDays(from start: String, to end: String) -> [String] {
+        guard !end.isEmpty, end > start, var day = DateUtils.date(fromISO: start) else { return [start] }
+        var days: [String] = []
+        while days.count < 366 {
+            let iso = DateUtils.isoString(day)
+            if iso > end { break }
+            days.append(iso)
+            guard let next = Calendar(identifier: .gregorian).date(byAdding: .day, value: 1, to: day) else { break }
+            day = next
+        }
+        return days
+    }
+
     static func exportData(from context: ModelContext) throws -> Data {
         let subjects = try context.fetch(FetchDescriptor<Subject>(sortBy: [SortDescriptor(\.createdAt)]))
         let entries = try context.fetch(FetchDescriptor<TimetableEntry>())
         let sessions = try context.fetch(FetchDescriptor<AttendanceSession>(sortBy: [SortDescriptor(\.createdAt)]))
         let holidays = try context.fetch(FetchDescriptor<Holiday>())
+        let events = try context.fetch(FetchDescriptor<AttendedEvent>(sortBy: [SortDescriptor(\.date)]))
         let assignments = try context.fetch(FetchDescriptor<Assignment>(sortBy: [SortDescriptor(\.dueDate)]))
         let now = millis(Date())
 
@@ -414,7 +481,15 @@ enum BackupService {
         file.units = units
 
         file.holidays = holidays.enumerated().map { (i, h) in
-            BHoliday(id: i + 1, date: h.date, title: h.title, notes: h.notes)
+            BHoliday(id: i + 1, date: h.date, title: h.title, notes: h.notes, endDate: "")
+        }
+
+        file.events = events.enumerated().map { (i, e) in
+            BEvent(
+                id: i + 1, date: e.date, title: e.title, startTime: e.startTime, endTime: e.endTime,
+                location: e.location, organizer: e.organizer, notes: e.notes,
+                createdAt: millis(e.createdAt), updatedAt: now
+            )
         }
 
         if !assignments.isEmpty {

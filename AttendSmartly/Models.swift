@@ -7,6 +7,8 @@ enum AttendanceStatus: String, CaseIterable {
     case absent = "ABSENT"
     case bunked = "BUNKED"
     case cancelled = "CANCELLED"
+    /// Missed for an attended event (OD). Counts neither for nor against attendance.
+    case eventAttended = "EVENT_ATTENDED"
 
     static func parse(_ raw: String?) -> AttendanceStatus {
         switch (raw ?? "").trimmingCharacters(in: .whitespaces).uppercased() {
@@ -14,6 +16,7 @@ enum AttendanceStatus: String, CaseIterable {
         case "ABSENT", "MISSED", "NO": return .absent
         case "BUNKED": return .bunked
         case "CANCELLED", "CANCELED", "HOLIDAY": return .cancelled
+        case "EVENT_ATTENDED", "EVENT", "ON_DUTY", "OD": return .eventAttended
         default: return .unmarked
         }
     }
@@ -88,6 +91,9 @@ final class AttendanceSession {
     @Relationship(deleteRule: .cascade, inverse: \AttendanceUnit.session)
     var units: [AttendanceUnit] = []
 
+    /// The original slot of a class moved to another day (see HomeView.reschedule).
+    var isRescheduledAway: Bool { isRescheduled && notes.hasPrefix("Rescheduled to") }
+
     init(sessionDate: String, startTime: String, endTime: String, expectedUnitCount: Int) {
         self.sessionDate = sessionDate
         self.startTime = startTime
@@ -125,5 +131,27 @@ final class Holiday {
     init(date: String, title: String) {
         self.date = date
         self.title = title
+    }
+}
+
+/// An event the student attended instead of class (mirrors the Android EventEntity).
+/// Classes overlapping its time window are marked Event Attended.
+@Model
+final class AttendedEvent {
+    var id: UUID = UUID()
+    var date: String = ""
+    var title: String = "Event"
+    var startTime: String = "09:00"
+    var endTime: String = "17:00"
+    var location: String = ""
+    var organizer: String = ""
+    var notes: String = ""
+    var createdAt: Date = Date()
+
+    init(date: String, title: String, startTime: String, endTime: String) {
+        self.date = date
+        self.title = title
+        self.startTime = startTime
+        self.endTime = endTime
     }
 }

@@ -15,6 +15,8 @@ struct SubjectDetailView: View {
     @State private var showEdit = false
     @State private var editing: AttendanceSession?
     @Query(sort: \Assignment.dueDate) private var assignments: [Assignment]
+    @Query private var holidays: [Holiday]
+    @Query private var events: [AttendedEvent]
 
     private var semester: SemesterRange {
         SemesterRange(enabled: semesterEnabled, start: semesterStart, end: semesterEnd)
@@ -45,6 +47,15 @@ struct SubjectDetailView: View {
         .navigationTitle(subject.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                ShareLink(
+                    item: CSVExport.report(subjects: [subject], holidays: holidays, events: events,
+                                           semester: semester, subjectID: subject.id),
+                    preview: SharePreview("\(subject.name) report (CSV)")
+                ) {
+                    Label("Export report", systemImage: "square.and.arrow.up")
+                }
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Edit") { showEdit = true }
             }
@@ -330,6 +341,8 @@ struct SubjectDetailView: View {
                 mark = statuses.contains(.present) ? .mixed : .absent
             } else if statuses.contains(.present) {
                 mark = .present
+            } else if statuses.contains(.eventAttended) {
+                mark = .event
             } else if statuses.contains(.cancelled) {
                 mark = .cancelled
             } else {
@@ -348,7 +361,7 @@ struct SubjectTrendPoint: Identifiable {
 }
 
 enum DayMark: Int {
-    case unmarked = 0, cancelled, present, mixed, absent
+    case unmarked = 0, cancelled, event, present, mixed, absent
 
     /// Worse news wins when one day has several classes.
     func combined(with other: DayMark) -> DayMark {
@@ -361,6 +374,7 @@ enum DayMark: Int {
         case .absent: return DashboardPalette.coral
         case .mixed: return DashboardPalette.amber
         case .cancelled: return DashboardPalette.blue
+        case .event: return DashboardPalette.violet
         case .unmarked: return nil
         }
     }
@@ -419,11 +433,12 @@ private struct SubjectCalendar: View {
                 }
             }
 
-            HStack(spacing: 12) {
+            HStack(spacing: 10) {
                 legend("Present", DashboardPalette.green)
                 legend("Absent", DashboardPalette.coral)
                 legend("Mixed", DashboardPalette.amber)
                 legend("Cancelled", DashboardPalette.blue)
+                legend("Event", DashboardPalette.violet)
             }
             .font(.caption2.weight(.medium))
             .foregroundStyle(Pastel.ink.opacity(0.7))

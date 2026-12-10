@@ -2,6 +2,13 @@
 
 Builds are published to the SideStore source as version `1.0.<build number>`.
 
+## December 2026: sync with Android core v4
+
+- Log attended events (fests, hackathons, OD). Classes they overlap are marked Event Attended, which counts neither for nor against attendance. Manual marks are kept unless you choose to overwrite them, and deleting or moving an event puts untouched classes back.
+- Date-wise attendance report in Analytics with subject and status filters, plus CSV export for all subjects or one (also in Subject details and Settings).
+- Class reminders skip holidays, events and classes already marked.
+- Backups carry events and Android's multi-day holidays, and restoring no longer merges subjects that share a name but differ in type (for example a Lecture and a Lab).
+
 ## October 2026: first iOS release
 
 - Native SwiftUI app with SwiftData storage (iOS 17+).

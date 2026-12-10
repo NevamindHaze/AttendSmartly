@@ -4,6 +4,7 @@ struct AttendanceSummary {
     let present: Int
     let absent: Int
     let cancelled: Int
+    let eventAttended: Int
     let conducted: Int
     let percentage: Double
     let target: Double
@@ -18,6 +19,7 @@ enum AttendanceCalculator {
         let present = statuses.filter { $0 == .present }.count
         let absent = statuses.filter { $0 == .absent || $0 == .bunked }.count
         let cancelled = statuses.filter { $0 == .cancelled }.count
+        let eventAttended = statuses.filter { $0 == .eventAttended }.count
         let safeTarget = min(max(target, 1), 100)
 
         let p = Double(present)
@@ -56,7 +58,7 @@ enum AttendanceCalculator {
         }
 
         return AttendanceSummary(
-            present: present, absent: absent, cancelled: cancelled, conducted: present + absent,
+            present: present, absent: absent, cancelled: cancelled, eventAttended: eventAttended, conducted: present + absent,
             percentage: pct, target: safeTarget, safeBunks: safe, requiredUnits: required, message: message
         )
     }

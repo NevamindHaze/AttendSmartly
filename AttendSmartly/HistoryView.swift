@@ -9,6 +9,7 @@ extension AttendanceStatus {
         case .absent: return "Absent"
         case .bunked: return "Bunked"
         case .cancelled: return "Cancelled"
+        case .eventAttended: return "Event"
         }
     }
 
@@ -19,6 +20,7 @@ extension AttendanceStatus {
         case .absent: return DashboardPalette.coral
         case .bunked: return .orange
         case .cancelled: return DashboardPalette.blue
+        case .eventAttended: return DashboardPalette.violet
         }
     }
 }

@@ -9,6 +9,8 @@ struct SettingsView: View {
 
     @Query private var subjects: [Subject]
     @Query private var sessions: [AttendanceSession]
+    @Query private var holidays: [Holiday]
+    @Query private var events: [AttendedEvent]
 
     @AppStorage(PrefKey.semesterEnabled) private var semesterEnabled = false
     @AppStorage(PrefKey.semesterStart) private var semesterStart = ""
@@ -69,6 +71,11 @@ struct SettingsView: View {
                     } label: {
                         Label("Holidays", systemImage: "party.popper")
                     }
+                    NavigationLink {
+                        EventsView()
+                    } label: {
+                        Label("Events", systemImage: "star")
+                    }
                 }
 
                 Section {
@@ -122,10 +129,19 @@ struct SettingsView: View {
                     } label: {
                         Label("Export backup (.json)", systemImage: "square.and.arrow.up")
                     }
+                    ShareLink(
+                        item: CSVExport.report(
+                            subjects: subjects, holidays: holidays, events: events,
+                            semester: SemesterRange(enabled: semesterEnabled, start: semesterStart, end: semesterEnd)
+                        ),
+                        preview: SharePreview("Attendance report (CSV)")
+                    ) {
+                        Label("Export attendance report (.csv)", systemImage: "tablecells")
+                    }
                 } header: {
                     Text("Backup")
                 } footer: {
-                    Text("Works with backups exported from the Android app, and exports in the same format.")
+                    Text("Works with backups exported from the Android app, and exports in the same format. The CSV report lists every subject's classes date by date.")
                 }
 
                 Section {
