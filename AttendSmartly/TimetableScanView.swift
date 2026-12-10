@@ -229,13 +229,18 @@ struct TimetableScanView: View {
         let target = normalise(name)
         guard !target.isEmpty else { return nil }
         let candidates = subjects.filter { !$0.isArchived }
-        if let exact = candidates.first(where: { normalise($0.name) == target || normalise($0.code) == target }) {
+        if let exact = candidates.first(where: { normalise($0.name) == target }) {
             return exact
         }
-        return candidates.first { subject in
+        // Codes and partial names only count when they point at exactly one subject, and a
+        // longer scanned name ("VCP-II VSR Lab") never falls back to a shorter one ("VCP-II").
+        let byCode = candidates.filter { !$0.code.isEmpty && normalise($0.code) == target }
+        if byCode.count == 1 { return byCode[0] }
+        let partial = candidates.filter { subject in
             let n = normalise(subject.name)
-            return n.count >= 3 && target.count >= 3 && (n.contains(target) || target.contains(n))
+            return target.count >= 3 && n.contains(target)
         }
+        return partial.count == 1 ? partial[0] : nil
     }
 
     private func normalise(_ text: String) -> String {
