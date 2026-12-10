@@ -542,6 +542,30 @@ final class AttendSmartlyTests: XCTestCase {
         XCTAssertEqual(holiday.dated.map { DateUtils.isoString($0.fireDate) }, ["2026-10-26", "2026-11-09", "2026-11-16"])
     }
 
+    func testRecordsFollowTheirClassToItsSubject() throws {
+        let context = ModelContext(try makeContainer())
+        let umbrella = Subject(name: "VCP-II")
+        let lab = Subject(name: "VCP-II VSR Lab")
+        context.insert(umbrella)
+        context.insert(lab)
+        let entry = TimetableEntry()
+        context.insert(entry)
+        entry.subject = lab
+        let stray = AttendanceSession(sessionDate: "2026-10-26", startTime: "09:00", endTime: "10:00", expectedUnitCount: 1)
+        stray.timetableEntryID = entry.id
+        context.insert(stray)
+        stray.subject = umbrella
+        let extra = AttendanceSession(sessionDate: "2026-10-27", startTime: "09:00", endTime: "10:00", expectedUnitCount: 1)
+        context.insert(extra)
+        extra.subject = umbrella
+        try context.save()
+
+        XCTAssertEqual(try TimetableEntry.syncSessionSubjects(in: context), 1)
+        XCTAssertEqual(stray.subject?.id, lab.id)
+        XCTAssertEqual(extra.subject?.id, umbrella.id, "Extra classes have no timetable class and stay put.")
+        XCTAssertEqual(try TimetableEntry.syncSessionSubjects(in: context), 0)
+    }
+
     private func makeContainer() throws -> ModelContainer {
         let schema = Schema([
             Subject.self,

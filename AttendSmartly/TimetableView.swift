@@ -66,7 +66,6 @@ struct TimetableView: View {
                         ForEach(dayEntries) { entry in
                             Button {
                                 formEntry = entry
-                                showForm = true
                             } label: {
                                 EntryRow(entry: entry)
                             }
@@ -92,7 +91,6 @@ struct TimetableView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Button {
-                            formEntry = nil
                             showForm = true
                         } label: {
                             Label("Add a class", systemImage: "plus")
@@ -109,9 +107,9 @@ struct TimetableView: View {
                 }
             }
             .sheet(isPresented: $showScan) { TimetableScanView() }
-            .sheet(isPresented: $showForm, onDismiss: { formEntry = nil }) {
-                TimetableFormView(entry: formEntry, defaultDay: day)
-            }
+            // Editing uses an item sheet so the form always gets the tapped class.
+            .sheet(isPresented: $showForm) { TimetableFormView(entry: nil, defaultDay: day) }
+            .sheet(item: $formEntry) { TimetableFormView(entry: $0, defaultDay: day) }
             .alert("Couldn't save", isPresented: Binding(
                 get: { errorText != nil },
                 set: { if !$0 { errorText = nil } }
@@ -350,6 +348,7 @@ struct TimetableFormView: View {
         }
         do {
             try context.save()
+            try TimetableEntry.syncSessionSubjects(in: context)
             dismiss()
         } catch {
             errorText = error.localizedDescription

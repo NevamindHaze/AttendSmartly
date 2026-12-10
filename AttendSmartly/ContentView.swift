@@ -195,6 +195,7 @@ struct ContentView: View {
         .onChange(of: scenePhase, initial: true) { _, phase in
             switch phase {
             case .active:
+                try? TimetableEntry.syncSessionSubjects(in: context)
                 AutoBackup.runIfDue(context)
                 AutoAttendance.shared.refresh()
             case .background:

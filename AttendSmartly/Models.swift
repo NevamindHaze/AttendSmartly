@@ -87,6 +87,27 @@ final class TimetableEntry {
     init() {}
 }
 
+extension TimetableEntry {
+    /// Moves attendance records back to their class's subject. A class reassigned to another
+    /// subject (or wrongly matched by the timetable scanner) used to leave its records behind,
+    /// so the old subject kept counting them. Returns how many records moved.
+    @discardableResult
+    static func syncSessionSubjects(in context: ModelContext) throws -> Int {
+        let entries = try context.fetch(FetchDescriptor<TimetableEntry>())
+        let subjectByEntry = Dictionary(entries.compactMap { e in e.subject.map { (e.id, $0) } },
+                                        uniquingKeysWith: { first, _ in first })
+        var moved = 0
+        for session in try context.fetch(FetchDescriptor<AttendanceSession>()) {
+            guard let id = session.timetableEntryID, let subject = subjectByEntry[id],
+                  session.subject?.id != subject.id else { continue }
+            session.subject = subject
+            moved += 1
+        }
+        if moved > 0 { try context.save() }
+        return moved
+    }
+}
+
 @Model
 final class AttendanceSession {
     var id: UUID = UUID()

@@ -41,7 +41,6 @@ struct SubjectsView: View {
                             .contextMenu {
                                 Button("Edit", systemImage: "pencil") {
                                     formSubject = subject
-                                    showingForm = true
                                 }
                                 Button(subject.isArchived ? "Unarchive" : "Archive",
                                        systemImage: subject.isArchived ? "tray.and.arrow.up" : "archivebox") {
@@ -82,7 +81,6 @@ struct SubjectsView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
-                        formSubject = nil
                         showingForm = true
                     } label: {
                         Label("Add Subject", systemImage: "plus")
@@ -92,9 +90,10 @@ struct SubjectsView: View {
             .navigationDestination(item: $detailSubject) { subject in
                 SubjectDetailView(subject: subject)
             }
-            .sheet(isPresented: $showingForm, onDismiss: { formSubject = nil }) {
-                SubjectFormView(subject: formSubject)
-            }
+            // An item sheet hands the form the tapped subject; an isPresented sheet could
+            // open before the selection arrived and show a blank "New Subject" form.
+            .sheet(isPresented: $showingForm) { SubjectFormView(subject: nil) }
+            .sheet(item: $formSubject) { SubjectFormView(subject: $0) }
             .alert("Delete subject?", isPresented: Binding(
                 get: { subjectToDelete != nil },
                 set: { if !$0 { subjectToDelete = nil } }
