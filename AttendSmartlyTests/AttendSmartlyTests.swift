@@ -593,3 +593,127 @@ final class AttendSmartlyTests: XCTestCase {
         return try XCTUnwrap(formatter.date(from: iso))
     }
 }
+
+// MARK: - GPS auto-attendance window (port of the Android AutoAttendanceWindowHelper)
+
+extension AttendSmartlyTests {
+    private func window(
+        _ start: String = "09:00", _ end: String = "10:00",
+        from ws: String? = nil, to we: String? = nil,
+        required: Int? = nil, dwell: Int = 5, timing: CheckTiming = .fullClass
+    ) throws -> CheckWindow {
+        try XCTUnwrap(AutoAttendanceWindow.resolve(
+            classStart: start, classEnd: end, windowStart: ws, windowEnd: we,
+            requiredMinutes: required, defaultDwellMinutes: dwell, defaultTiming: timing
+        ))
+    }
+
+    func testCheckWindowDefaultsToTheFullClass() throws {
+        let w = try window()
+        XCTAssertEqual([w.start, w.end], ["09:00", "10:00"])
+        XCTAssertFalse(w.hasCustomWindow)
+        XCTAssertEqual(w.requiredMinutes, 5)
+        XCTAssertEqual(w.effectiveRequiredSeconds, 300)
+        XCTAssertEqual(w.completionGraceSeconds, 60)
+        XCTAssertNil(AutoAttendanceWindow.resolve(
+            classStart: "nine", classEnd: "10:00", windowStart: nil, windowEnd: nil,
+            requiredMinutes: nil, defaultDwellMinutes: 5
+        ))
+    }
+
+    func testPresetWindowsSitAtStartMiddleAndEnd() {
+        func preset(_ timing: CheckTiming, _ minutes: Int) -> [String]? {
+            AutoAttendanceWindow.presetWindow(classStart: "09:00", classEnd: "10:00", timing: timing, durationMinutes: minutes)
+                .map { [$0.start, $0.end] }
+        }
+        XCTAssertEqual(preset(.startOfClass, 10), ["09:00", "09:10"])
+        XCTAssertEqual(preset(.midClass, 10), ["09:25", "09:35"])
+        XCTAssertEqual(preset(.midClass, 15), ["09:23", "09:38"])
+        XCTAssertEqual(preset(.endOfClass, 10), ["09:50", "10:00"])
+        XCTAssertEqual(preset(.endOfClass, 500), ["09:00", "10:00"], "Duration is capped at the class length.")
+        XCTAssertNil(preset(.fullClass, 10))
+    }
+
+    func testDefaultTimingAppliesWhenTheClassHasNoWindowAndFullDwellGetsAFixMargin() throws {
+        let w = try window(dwell: 10, timing: .midClass)
+        XCTAssertEqual([w.start, w.end], ["09:25", "09:35"])
+        XCTAssertTrue(w.hasCustomWindow)
+        XCTAssertEqual(w.requiredMinutes, 10)
+        // Staying the whole 10-minute window allows 60 s of GPS latency.
+        XCTAssertEqual(w.effectiveRequiredSeconds, 540)
+        XCTAssertEqual(w.completionGraceSeconds, 90)
+    }
+
+    func testRequiredMinutesAreClampedToTheWindow() throws {
+        let w = try window(from: "09:00", to: "09:10", required: 30)
+        XCTAssertEqual(w.requiredMinutes, 10)
+        XCTAssertEqual(w.effectiveRequiredSeconds, 540)
+
+        let tiny = try window(from: "09:00", to: "09:01", required: 1)
+        XCTAssertEqual(tiny.effectiveRequiredSeconds, 51)
+    }
+
+    func testWindowOutsideTheClassFallsBackToTheFullClass() throws {
+        let w = try window(from: "08:00", to: "08:30", required: 5)
+        XCTAssertEqual([w.start, w.end], ["09:00", "10:00"])
+        XCTAssertFalse(w.hasCustomWindow)
+    }
+
+    func testIsWithinCheckWindowAllowsGraceOnlyForADwellUnderWay() throws {
+        let w = try window()
+        func at(_ h: Int, _ m: Int, _ s: Int = 0, seen: Bool = false) -> Bool {
+            AutoAttendanceWindow.isWithin(nowSeconds: h * 3600 + m * 60 + s, window: w, hasFirstSeen: seen)
+        }
+        XCTAssertFalse(at(8, 59, 59))
+        XCTAssertTrue(at(9, 0))
+        XCTAssertTrue(at(10, 0))
+        XCTAssertFalse(at(10, 0, 30))
+        XCTAssertTrue(at(10, 0, 30, seen: true))
+        XCTAssertFalse(at(10, 1, 1, seen: true))
+    }
+
+    func testOvernightClassWindowCrossesMidnight() throws {
+        let preset = try XCTUnwrap(AutoAttendanceWindow.presetWindow(
+            classStart: "23:30", classEnd: "00:30", timing: .endOfClass, durationMinutes: 10
+        ))
+        XCTAssertEqual([preset.start, preset.end], ["00:20", "00:30"])
+        let w = try window("23:30", "00:30", from: preset.start, to: preset.end, required: 10)
+        XCTAssertEqual([w.startMinute, w.endMinute], [1460, 1470])
+        XCTAssertTrue(AutoAttendanceWindow.isWithin(nowSeconds: 25 * 60, window: w, hasFirstSeen: false))
+        XCTAssertFalse(AutoAttendanceWindow.isWithin(nowSeconds: 23 * 3600 + 40 * 60, window: w, hasFirstSeen: false))
+    }
+
+    func testDetectTimingRecognisesPresets() {
+        func detect(_ ws: String?, _ we: String?) -> CheckTiming {
+            AutoAttendanceWindow.detectTiming(classStart: "09:00", classEnd: "10:00", windowStart: ws, windowEnd: we)
+        }
+        XCTAssertEqual(detect(nil, nil), .fullClass)
+        XCTAssertEqual(detect("09:00", "10:00"), .fullClass)
+        XCTAssertEqual(detect("09:00", "09:15"), .startOfClass)
+        XCTAssertEqual(detect("09:25", "09:35"), .midClass)
+        XCTAssertEqual(detect("09:50", "10:00"), .endOfClass)
+        XCTAssertEqual(detect("09:05", "09:20"), .custom)
+    }
+
+    func testBackupKeepsClassroomLocationAndAutoMarked() throws {
+        let context = ModelContext(try makeContainer())
+        let json = """
+        {"subjects":[{"id":1,"name":"Physics","latitude":28.5,"longitude":77.2,"locationRadiusMeters":25}],
+         "timetableEntries":[{"id":1,"subjectId":1,"dayOfWeek":1,"startTime":"09:00","endTime":"10:00",
+                              "latitude":95,"longitude":77.2,"locationRadiusMeters":9000,
+                              "autoMarkWindowStart":"9:25","autoMarkWindowEnd":"09:35","autoMarkRequiredMinutes":10}],
+         "sessions":[{"id":1,"subjectId":1,"timetableEntryId":1,"sessionDate":"2026-12-07","autoMarked":true}]}
+        """
+        _ = try BackupService.importData(Data(json.utf8), into: context, replaceExisting: false)
+        let exported = try JSONDecoder().decode(BackupFile.self, from: BackupService.exportData(from: context))
+        let subject = try XCTUnwrap(exported.subjects?.first)
+        XCTAssertEqual(subject.latitude, 28.5)
+        XCTAssertEqual(subject.locationRadiusMeters, 25)
+        let entry = try XCTUnwrap(exported.timetableEntries?.first)
+        XCTAssertNil(entry.latitude, "Out-of-range coordinates are dropped.")
+        XCTAssertEqual(entry.locationRadiusMeters, 50, "Out-of-range radius falls back to 50 m.")
+        XCTAssertEqual(entry.autoMarkWindowStart, "09:25")
+        XCTAssertEqual(entry.autoMarkRequiredMinutes, 10)
+        XCTAssertEqual(exported.sessions?.first?.autoMarked, true)
+    }
+}

@@ -192,6 +192,11 @@ struct TimetableFormView: View {
     @State private var startDate: Date
     @State private var hasEndDate: Bool
     @State private var endDate: Date
+    @State private var latitude: Double?
+    @State private var longitude: Double?
+    @State private var radius: Int
+    @State private var timing: CheckTiming?
+    @State private var dwell: Int
     @State private var errorText: String?
 
     private static let dayNames = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
@@ -212,6 +217,15 @@ struct TimetableFormView: View {
         _startDate = State(initialValue: sd ?? Date())
         _hasEndDate = State(initialValue: ed != nil)
         _endDate = State(initialValue: ed ?? Date())
+        _latitude = State(initialValue: entry?.latitude)
+        _longitude = State(initialValue: entry?.longitude)
+        _radius = State(initialValue: entry?.locationRadiusMeters ?? ClassroomRadius.fallback)
+        let hasTiming = entry.map { $0.autoMarkRequiredMinutes != nil || $0.autoMarkWindowStart != nil } ?? false
+        _timing = State(initialValue: hasTiming ? entry.map {
+            AutoAttendanceWindow.detectTiming(classStart: $0.startTime, classEnd: $0.endTime, windowStart: $0.autoMarkWindowStart, windowEnd: $0.autoMarkWindowEnd)
+        } : nil)
+        let defaultDwell = UserDefaults.standard.integer(forKey: PrefKey.autoAttendanceDwellMinutes)
+        _dwell = State(initialValue: entry?.autoMarkRequiredMinutes ?? (defaultDwell > 0 ? defaultDwell : 5))
     }
 
     private var selectableSubjects: [Subject] {
@@ -242,6 +256,14 @@ struct TimetableFormView: View {
                     TextField("Room", text: $room)
                     TextField("Teacher", text: $teacher)
                 }
+
+                ClassroomLocationSection(
+                    title: "Classroom for this class",
+                    footer: "Leave empty to use the subject's classroom.",
+                    latitude: $latitude, longitude: $longitude, radius: $radius
+                )
+
+                CheckTimingSection(classStart: DateUtils.hhmm(start), classEnd: DateUtils.hhmm(end), timing: $timing, dwellMinutes: $dwell)
 
                 Section("Active period") {
                     Toggle("Active", isOn: $isActive)
@@ -307,6 +329,23 @@ struct TimetableFormView: View {
         e.isActive = isActive
         e.startDate = hasStartDate ? DateUtils.isoString(startDate) : ""
         e.endDate = hasEndDate ? DateUtils.isoString(endDate) : ""
+        e.latitude = latitude
+        e.longitude = longitude
+        e.locationRadiusMeters = ClassroomRadius.clamp(radius)
+        switch timing {
+        case nil:
+            e.autoMarkWindowStart = nil
+            e.autoMarkWindowEnd = nil
+            e.autoMarkRequiredMinutes = nil
+        case .custom?:
+            e.autoMarkRequiredMinutes = dwell
+        case let preset?:
+            // Full class is stored as the class itself, so a different default in Settings can't override it.
+            let window = AutoAttendanceWindow.presetWindow(classStart: startStr, classEnd: endStr, timing: preset, durationMinutes: dwell)
+            e.autoMarkWindowStart = window?.start ?? startStr
+            e.autoMarkWindowEnd = window?.end ?? endStr
+            e.autoMarkRequiredMinutes = dwell
+        }
         do {
             try context.save()
             try TimetableEntry.syncSessionSubjects(in: context)

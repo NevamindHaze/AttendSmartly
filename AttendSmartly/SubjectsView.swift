@@ -229,6 +229,9 @@ struct SubjectFormView: View {
     @State private var units: Int
     @State private var colorValue: Int
     @State private var notes: String
+    @State private var latitude: Double?
+    @State private var longitude: Double?
+    @State private var radius: Int
     @State private var errorText: String?
 
     private static let types = ["Lecture", "Lab", "Tutorial", "Seminar", "Other"]
@@ -249,6 +252,9 @@ struct SubjectFormView: View {
         _units = State(initialValue: subject?.defaultAttendanceUnits ?? 1)
         _colorValue = State(initialValue: subject?.colorValue ?? 0xFF4CAF50)
         _notes = State(initialValue: subject?.notes ?? "")
+        _latitude = State(initialValue: subject?.latitude)
+        _longitude = State(initialValue: subject?.longitude)
+        _radius = State(initialValue: subject?.locationRadiusMeters ?? ClassroomRadius.fallback)
     }
 
     var body: some View {
@@ -272,6 +278,12 @@ struct SubjectFormView: View {
                     }
                     Stepper("Units per class: \(units)", value: $units, in: 1...6)
                 }
+
+                ClassroomLocationSection(
+                    title: "Classroom location",
+                    footer: "Used to mark you present automatically when GPS auto-attendance is on in Settings. A class can set its own room in the timetable.",
+                    latitude: $latitude, longitude: $longitude, radius: $radius
+                )
 
                 Section("Colour") {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 8), spacing: 12) {
@@ -332,6 +344,9 @@ struct SubjectFormView: View {
         target_.defaultAttendanceUnits = units
         target_.colorValue = colorValue
         target_.notes = notes
+        target_.latitude = latitude
+        target_.longitude = longitude
+        target_.locationRadiusMeters = ClassroomRadius.clamp(radius)
         if subject == nil { context.insert(target_) }
         do {
             try context.save()
