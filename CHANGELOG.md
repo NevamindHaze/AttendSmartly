@@ -2,6 +2,10 @@
 
 Builds are published to the SideStore source as version `1.0.<build number>`.
 
+## December 2026: combined course attendance
+
+- The Subjects list shows a combined percentage for subjects that share a first word, such as all the VCP-II labs, above the individual subjects.
+
 ## December 2026: sync with Android core v4
 
 - Log attended events (fests, hackathons, OD). Classes they overlap are marked Event Attended, which counts neither for nor against attendance. Manual marks are kept unless you choose to overwrite them, and deleting or moving an event puts untouched classes back.
