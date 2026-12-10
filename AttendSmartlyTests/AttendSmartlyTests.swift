@@ -397,6 +397,151 @@ final class AttendSmartlyTests: XCTestCase {
         )
     }
 
+    // MARK: Core v4 port: events, holiday ranges, reports, reminders
+
+    func testEventAttendedIsExcludedFromAttendance() {
+        let summary = AttendanceCalculator.summary(statuses: [.present, .absent, .eventAttended, .eventAttended])
+        XCTAssertEqual(summary.conducted, 2)
+        XCTAssertEqual(summary.eventAttended, 2)
+        XCTAssertEqual(summary.percentage, 50, accuracy: 0.001)
+        XCTAssertEqual(AttendanceStatus.parse("OD"), .eventAttended)
+        XCTAssertEqual(AttendanceStatus.parse("EVENT_ATTENDED"), .eventAttended)
+    }
+
+    func testEventOverlapMatchesAndroidBoundaries() {
+        XCTAssertTrue(EventOverlap.overlaps(classStart: "09:00", classEnd: "10:00", eventStart: "09:30", eventEnd: "12:00"))
+        XCTAssertFalse(EventOverlap.overlaps(classStart: "09:00", classEnd: "10:00", eventStart: "10:00", eventEnd: "12:00"),
+                       "Touching end points don't overlap.")
+        XCTAssertFalse(EventOverlap.overlaps(classStart: "09:00", classEnd: "10:00", eventStart: "12:00", eventEnd: "11:00"),
+                       "An inverted event window never overlaps.")
+        XCTAssertTrue(EventOverlap.overlaps(classStart: "09:00", classEnd: "09:00", eventStart: "08:00", eventEnd: "09:01"),
+                      "A zero-length class still occupies its start minute.")
+    }
+
+    func testEventMarksOverlappingClassesKeepsManualMarksAndRevertsOnDelete() throws {
+        let context = ModelContext(try makeContainer())
+        let day = try makeDate("2026-10-26")
+        let subject = Subject(name: "Physics")
+        context.insert(subject)
+        func entry(_ start: String, _ end: String) -> TimetableEntry {
+            let e = TimetableEntry()
+            e.dayOfWeek = DateUtils.dayOfWeek(day)
+            e.startTime = start
+            e.endTime = end
+            context.insert(e)
+            e.subject = subject
+            return e
+        }
+        let morning = entry("09:00", "10:00")
+        _ = entry("11:00", "12:00")
+        let afternoon = entry("14:00", "15:00")
+
+        // A manual Present mark on the morning class must survive the event.
+        let marked = AttendanceSession(sessionDate: "2026-10-26", startTime: "09:00", endTime: "10:00", expectedUnitCount: 1)
+        marked.timetableEntryID = morning.id
+        context.insert(marked)
+        marked.subject = subject
+        let present = AttendanceUnit(unitIndex: 0, status: .present)
+        context.insert(present)
+        present.session = marked
+        try context.save()
+
+        let event = AttendedEvent(date: "2026-10-26", title: "Hackathon", startTime: "09:30", endTime: "12:30")
+        context.insert(event)
+        let count = try EventService.apply(event, previous: nil, overrideMarks: false, in: context)
+        XCTAssertEqual(count, 1, "Only the unmarked 11:00 class is newly marked.")
+        XCTAssertEqual(present.status, .present)
+
+        let sessions = try context.fetch(FetchDescriptor<AttendanceSession>())
+        let eleven = try XCTUnwrap(sessions.first { $0.startTime == "11:00" })
+        XCTAssertEqual(eleven.units.map(\.status), [.eventAttended])
+        XCTAssertEqual(eleven.notes, "Event: Hackathon")
+        XCTAssertNil(sessions.first { $0.timetableEntryID == afternoon.id }, "Classes outside the window are untouched.")
+
+        try EventService.apply(event, previous: nil, overrideMarks: true, in: context)
+        XCTAssertEqual(present.status, .eventAttended, "Overwrite replaces manual marks.")
+
+        try EventService.delete(event, in: context)
+        XCTAssertEqual(eleven.units.map(\.status), [.unmarked])
+        XCTAssertEqual(eleven.notes, "")
+        XCTAssertTrue(try context.fetch(FetchDescriptor<AttendedEvent>()).isEmpty)
+    }
+
+    func testAndroidHolidayRangesEventsAndLabSubjectsImport() throws {
+        let context = ModelContext(try makeContainer())
+        let existing = Subject(name: "DAA")
+        existing.type = "Lecture"
+        context.insert(existing)
+        try context.save()
+
+        let json = """
+        {"subjects":[{"id":1,"name":"DAA","type":"Lab"},{"id":2,"name":"daa","type":"Lecture"}],
+         "holidays":[{"date":"2026-12-24","endDate":"2026-12-26","title":"Winter break"},
+                     {"date":"2026-11-01","endDate":"","title":"Founders day"}],
+         "events":[{"date":"2026-10-26","title":"Tech Fest","startTime":"10:00","endTime":"14:00","location":"Hall A"}]}
+        """
+        let result = try BackupService.importData(Data(json.utf8), into: context, replaceExisting: false)
+        XCTAssertEqual(result.subjects, 1, "DAA Lab is new; daa Lecture matches the existing DAA Lecture.")
+        XCTAssertEqual(result.holidays, 4)
+        XCTAssertEqual(result.events, 1)
+        XCTAssertEqual(try context.fetch(FetchDescriptor<Holiday>()).map(\.date).sorted(),
+                       ["2026-11-01", "2026-12-24", "2026-12-25", "2026-12-26"])
+
+        let again = try BackupService.importData(Data(json.utf8), into: context, replaceExisting: false)
+        XCTAssertEqual(again.holidays, 0)
+        XCTAssertEqual(again.events, 0)
+
+        let exported = try JSONDecoder().decode(BackupFile.self, from: BackupService.exportData(from: context))
+        XCTAssertEqual(exported.events?.first?.location, "Hall A")
+    }
+
+    func testReportCSVEscapesAndExcludesHolidays() throws {
+        let context = ModelContext(try makeContainer())
+        let subject = Subject(name: "Maths \"A\"")
+        context.insert(subject)
+        for (date, status) in [("2026-10-26", AttendanceStatus.present), ("2026-10-27", .absent)] {
+            let s = AttendanceSession(sessionDate: date, startTime: "09:00", endTime: "10:00", expectedUnitCount: 1)
+            context.insert(s)
+            s.subject = subject
+            let u = AttendanceUnit(unitIndex: 0, status: status)
+            context.insert(u)
+            u.session = s
+        }
+        let holiday = Holiday(date: "2026-10-27", title: "Diwali")
+        context.insert(holiday)
+        try context.save()
+
+        let reports = ReportBuilder.build(subjects: [subject], holidays: [holiday], events: [],
+                                          semester: SemesterRange(enabled: false, start: "", end: ""), newestFirst: false)
+        XCTAssertEqual(reports.first?.summary.percentage ?? 0, 100, accuracy: 0.001, "The holiday absence doesn't count.")
+        XCTAssertEqual(reports.first?.rows.last?.label, "Holiday (Diwali)")
+
+        let csv = ReportBuilder.csv(reports, singleSubject: true)
+        XCTAssertTrue(csv.contains("\"SUBJECT: Maths \"\"A\"\" [Lecture]\""))
+        XCTAssertTrue(csv.contains("\"Holiday: Diwali (Not counted)\""))
+    }
+
+    @MainActor
+    func testSuppressedClassSwitchesToDatedRemindersWithoutTheSuppressedDate() throws {
+        let now = try makeDate("2026-10-26").addingTimeInterval(6 * 3600) // Monday 06:00
+        let context = ModelContext(try makeContainer())
+        let subject = Subject(name: "Chemistry")
+        context.insert(subject)
+        let entry = TimetableEntry()
+        entry.dayOfWeek = 1
+        entry.startTime = "09:00"
+        context.insert(entry)
+        entry.subject = subject
+
+        let normal = ReminderService.classReminders(from: [entry], isSuppressed: { _, _ in false }, now: now)
+        XCTAssertEqual(normal.weekly.count, 1)
+        XCTAssertTrue(normal.dated.isEmpty)
+
+        let holiday = ReminderService.classReminders(from: [entry], isSuppressed: { _, iso in iso == "2026-11-02" }, now: now)
+        XCTAssertTrue(holiday.weekly.isEmpty)
+        XCTAssertEqual(holiday.dated.map { DateUtils.isoString($0.fireDate) }, ["2026-10-26", "2026-11-09", "2026-11-16"])
+    }
+
     private func makeContainer() throws -> ModelContainer {
         let schema = Schema([
             Subject.self,
@@ -404,7 +549,8 @@ final class AttendSmartlyTests: XCTestCase {
             AttendanceSession.self,
             AttendanceUnit.self,
             Holiday.self,
-            Assignment.self
+            Assignment.self,
+            AttendedEvent.self
         ])
         let configuration = ModelConfiguration(
             "AttendSmartlyTests",

@@ -101,6 +101,15 @@ struct AnalyticsView: View {
             }
             .background(Pastel.background)
             .navigationTitle("Analytics")
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    NavigationLink {
+                        ReportView()
+                    } label: {
+                        Label("Date-wise report", systemImage: "list.bullet.rectangle")
+                    }
+                }
+            }
         }
     }
 
@@ -155,6 +164,9 @@ struct AnalyticsView: View {
                         countRow("Bunked", count(.bunked), "figure.walk")
                     }
                     countRow("Cancelled", count(.cancelled), "slash.circle")
+                    if count(.eventAttended) > 0 {
+                        countRow("Event attended", count(.eventAttended), "star")
+                    }
                 }
             }
             Text(overall.message)

@@ -8,6 +8,7 @@ enum DashboardPalette {
     static let blue = Color(red: 0.29, green: 0.50, blue: 0.78)
     static let coral = Color(red: 0.86, green: 0.38, blue: 0.30)
     static let amber = Color(red: 0.91, green: 0.62, blue: 0.16)
+    static let violet = Color(red: 0.49, green: 0.38, blue: 0.80)
 }
 
 extension Color {
@@ -109,10 +110,17 @@ struct ContentView: View {
     @Query private var entries: [TimetableEntry]
     @Query private var assignments: [Assignment]
     @Query private var subjects: [Subject]
+    @Query private var sessions: [AttendanceSession]
+    @Query private var holidays: [Holiday]
+    @Query private var events: [AttendedEvent]
+    @AppStorage(PrefKey.semesterEnabled) private var semesterEnabled = false
+    @AppStorage(PrefKey.semesterStart) private var semesterStart = ""
+    @AppStorage(PrefKey.semesterEnd) private var semesterEnd = ""
     @AppStorage(PrefKey.remindersEnabled) private var remindersEnabled = false
     @AppStorage(PrefKey.assignmentRemindersEnabled) private var assignmentRemindersEnabled = true
 
     /// Changes whenever anything that affects reminders changes.
+    @MainActor
     private var reminderSignature: String {
         var parts: [String] = []
         for e in entries where e.isActive {
@@ -125,8 +133,34 @@ struct ContentView: View {
         for a in assignments where !a.isCompleted {
             parts.append("a|\(a.id)|\(a.displayTitle)|\(a.dueDate.timeIntervalSince1970)|\(a.subjectID?.uuidString ?? "")")
         }
+        // Which upcoming classes are suppressed also changes the schedule.
+        for r in classReminders.dated { parts.append("d|\(r.id)") }
         parts.sort()
         return "\(remindersEnabled)|\(assignmentRemindersEnabled)#" + parts.joined(separator: ";")
+    }
+
+    @MainActor
+    private var classReminders: (weekly: [ReminderItem], dated: [OneOffReminder]) {
+        let semester = SemesterRange(enabled: semesterEnabled, start: semesterStart, end: semesterEnd)
+        let holidayDates = Set(holidays.map(\.date))
+        let horizonEnd = DateUtils.isoString(Calendar.current.date(byAdding: .day, value: 35, to: Date()) ?? Date())
+        let today = DateUtils.isoString(Date())
+        var upcoming: [String: [AttendanceSession]] = [:]
+        for s in sessions where s.sessionDate >= today && s.sessionDate <= horizonEnd {
+            upcoming[s.sessionDate, default: []].append(s)
+        }
+        let eventsByDate = Dictionary(grouping: events.filter { $0.date >= today && $0.date <= horizonEnd }, by: \.date)
+
+        // Port of the Android isClassUnmarkedForReminder, inverted.
+        return ReminderService.classReminders(from: entries) { entry, iso in
+            if holidayDates.contains(iso) || !semester.includes(iso) { return true }
+            if !entry.startDate.isEmpty && iso < entry.startDate { return true }
+            if !entry.endDate.isEmpty && iso > entry.endDate { return true }
+            if let session = upcoming[iso]?.first(where: { $0.timetableEntryID == entry.id }) {
+                return session.isRescheduledAway || session.units.contains { $0.status != .unmarked }
+            }
+            return EventOverlap.firstOverlapping(entry.startTime, entry.endTime, in: eventsByDate[iso] ?? []) != nil
+        }
     }
 
     var body: some View {
@@ -148,11 +182,12 @@ struct ContentView: View {
         }
         .tint(DashboardPalette.green)
         .task(id: reminderSignature) { @MainActor in
-            let items = ReminderService.items(from: entries)
+            let classes = classReminders
             let oneOff = ReminderService.assignmentItems(from: assignments, subjects: subjects)
             await ReminderService.reschedule(
-                items: items,
+                items: classes.weekly,
                 enabled: remindersEnabled,
+                dated: classes.dated,
                 oneOff: oneOff,
                 oneOffEnabled: assignmentRemindersEnabled
             )

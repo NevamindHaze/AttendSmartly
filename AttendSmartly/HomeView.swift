@@ -18,6 +18,7 @@ struct HomeView: View {
     @Query private var sessions: [AttendanceSession]
     @Query private var holidays: [Holiday]
     @Query private var subjects: [Subject]
+    @Query private var events: [AttendedEvent]
 
     @AppStorage(PrefKey.semesterEnabled) private var semesterEnabled = false
     @AppStorage(PrefKey.semesterStart) private var semesterStart = ""
@@ -29,6 +30,7 @@ struct HomeView: View {
     @State private var calendarPickerDate = Date()
     @State private var selectedDate = Date()
     @State private var rescheduleRow: TodayClass?
+    @State private var eventDraft: EventDraft?
     @State private var errorText: String?
     @AppStorage(PrefKey.userName) private var userName = "Marshal"
 
@@ -116,9 +118,12 @@ struct HomeView: View {
                                    : "Nothing is scheduled for this date. Tap + to add an extra class.")
                         )
                     } else {
+                        let dayEvents = events.filter { $0.date == todayStr }
                         ForEach(rows) { row in
+                            let matched = EventOverlap.firstOverlapping(row.start, row.end, in: dayEvents)
                             ClassCard(
                                 row: row,
+                                event: matched,
                                 statusFor: { index in unitStatus(row, index) },
                                 onSet: { index, status in apply(row, [index: status], today: todayStr) },
                                 onCancel: {
@@ -126,7 +131,10 @@ struct HomeView: View {
                                     for i in 0..<row.expectedUnits { all[i] = .cancelled }
                                     apply(row, all, today: todayStr)
                                 },
-                                onReschedule: { rescheduleRow = row }
+                                onReschedule: { rescheduleRow = row },
+                                onLogEvent: {
+                                    eventDraft = EventDraft(event: matched, date: selectedDate, start: row.start, end: row.end)
+                                }
                             )
                         }
                     }
@@ -138,9 +146,16 @@ struct HomeView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button { showExtra = true } label: { Image(systemName: "plus.circle") }
-                        .accessibilityLabel("Add extra class")
-                        .disabled(subjects.filter { !$0.isArchived }.isEmpty)
+                    Menu {
+                        Button("Add extra class", systemImage: "plus.rectangle.on.rectangle") { showExtra = true }
+                            .disabled(subjects.filter { !$0.isArchived }.isEmpty)
+                        Button("Log attended event", systemImage: "star") {
+                            eventDraft = EventDraft(event: nil, date: selectedDate, start: "09:00", end: "17:00")
+                        }
+                    } label: {
+                        Image(systemName: "plus.circle")
+                    }
+                    .accessibilityLabel("Add")
                 }
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Button {
@@ -192,6 +207,9 @@ struct HomeView: View {
             }
             .sheet(isPresented: $showSettings) { SettingsView() }
             .sheet(isPresented: $showExtra) { AddExtraClassView(initialDate: selectedDate) }
+            .sheet(item: $eventDraft) { draft in
+                EventEditorView(event: draft.event, date: draft.date, start: draft.start, end: draft.end)
+            }
             .sheet(item: $rescheduleRow) { row in
                 RescheduleView(row: row) { newDate, start, end in
                     reschedule(row, to: newDate, start: start, end: end, today: todayStr)
@@ -438,12 +456,23 @@ private struct HeroCard: View {
     }
 }
 
+/// What the event editor opens with: an existing event, or times to prefill.
+struct EventDraft: Identifiable {
+    let id = UUID()
+    let event: AttendedEvent?
+    let date: Date
+    let start: String
+    let end: String
+}
+
 private struct ClassCard: View {
     let row: TodayClass
+    let event: AttendedEvent?
     let statusFor: (Int) -> AttendanceStatus
     let onSet: (Int, AttendanceStatus) -> Void
     let onCancel: () -> Void
     let onReschedule: () -> Void
+    let onLogEvent: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -452,8 +481,13 @@ private struct ClassCard: View {
                     text: "\(DateUtils.displayTime(row.start)) – \(DateUtils.displayTime(row.end))",
                     symbol: "clock"
                 )
+                if let event {
+                    TilePill(text: event.title, symbol: "star.fill")
+                        .lineLimit(1)
+                }
                 Spacer()
                 Menu {
+                    Button(event == nil ? "Log event…" : "Edit event…", systemImage: "star", action: onLogEvent)
                     Button("Reschedule…", systemImage: "calendar.badge.clock", action: onReschedule)
                     Button("Cancel class", systemImage: "xmark.circle", role: .destructive, action: onCancel)
                 } label: {

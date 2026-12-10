@@ -12,7 +12,8 @@ struct AttendSmartlyApp: App {
             AttendanceSession.self,
             AttendanceUnit.self,
             Holiday.self,
-            Assignment.self
+            Assignment.self,
+            AttendedEvent.self
         ])
         // New store name: the first starter build used an incompatible schema.
         let config = ModelConfiguration("AttendSmartlyV2", schema: schema)

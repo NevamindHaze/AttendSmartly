@@ -70,8 +70,47 @@ enum ReminderService {
         }
     }
 
-    /// Builds weekly reminders from the timetable. Must be called on the main actor
+    /// Builds class reminders from the timetable. Must be called on the main actor
     /// because it reads SwiftData objects.
+    ///
+    /// A weekly repeating notification can't skip one date, so a class whose next
+    /// `horizonWeeks` occurrences include a suppressed date (holiday, event, already
+    /// marked, outside its dates; see `isSuppressed`) gets dated one-off reminders for
+    /// its other occurrences instead. Every other class keeps its weekly reminder.
+    /// shortcut: a suppressed class gets no reminders past the horizon until the app opens again.
+    @MainActor
+    static func classReminders(
+        from entries: [TimetableEntry],
+        isSuppressed: (TimetableEntry, String) -> Bool,
+        horizonWeeks: Int = 4,
+        now: Date = Date(),
+        calendar: Calendar = .current
+    ) -> (weekly: [ReminderItem], dated: [OneOffReminder]) {
+        var dated: [OneOffReminder] = []
+        let weekly = items(from: entries).filter { item in
+            guard let e = entries.first(where: { "class-\($0.id.uuidString)" == item.id }) else { return true }
+            let parts = e.startTime.split(separator: ":")
+            guard parts.count >= 2, let h = Int(parts[0]), let m = Int(parts[1]) else { return true }
+
+            var occurrences: [(iso: String, fire: Date)] = []
+            let today = calendar.startOfDay(for: now)
+            for offset in 0..<(horizonWeeks * 7 + 7) where occurrences.count < horizonWeeks {
+                guard let day = calendar.date(byAdding: .day, value: offset, to: today),
+                      DateUtils.dayOfWeek(day) == e.dayOfWeek,
+                      let start = calendar.date(bySettingHour: h, minute: m, second: 0, of: day) else { continue }
+                let fire = start.addingTimeInterval(-Double(max(0, e.reminderMinutes)) * 60)
+                if fire > now { occurrences.append((DateUtils.isoString(day), fire)) }
+            }
+            guard occurrences.contains(where: { isSuppressed(e, $0.iso) }) else { return true }
+
+            for o in occurrences where !isSuppressed(e, o.iso) {
+                dated.append(OneOffReminder(id: "\(item.id)-\(o.iso)", title: item.title, body: item.body, fireDate: o.fire))
+            }
+            return false
+        }
+        return (weekly, dated.sorted { $0.fireDate < $1.fireDate })
+    }
+
     @MainActor
     static func items(from entries: [TimetableEntry]) -> [ReminderItem] {
         var result: [ReminderItem] = []
@@ -107,6 +146,7 @@ enum ReminderService {
     static func reschedule(
         items: [ReminderItem],
         enabled: Bool,
+        dated: [OneOffReminder] = [],
         oneOff: [OneOffReminder] = [],
         oneOffEnabled: Bool = false
     ) async {
@@ -135,7 +175,18 @@ enum ReminderService {
         }
         guard enabled else { return }
 
-        for item in items.prefix(budget) {
+        for item in dated.prefix(budget) {
+            let content = UNMutableNotificationContent()
+            content.title = item.title
+            content.body = item.body
+            content.sound = .default
+            let parts = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: item.fireDate)
+            let trigger = UNCalendarNotificationTrigger(dateMatching: parts, repeats: false)
+            try? await center.add(UNNotificationRequest(identifier: item.id, content: content, trigger: trigger))
+            budget -= 1
+        }
+
+        for item in items.prefix(max(0, budget)) {
             let content = UNMutableNotificationContent()
             content.title = item.title
             content.body = item.body

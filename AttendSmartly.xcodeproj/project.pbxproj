@@ -8,6 +8,8 @@
 
 /* Begin PBXBuildFile section */
 		A10000000000000000000224 /* AssignmentsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000124 /* AssignmentsView.swift */; };
+		A10000000000000000000225 /* Events.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000125 /* Events.swift */; };
+		A10000000000000000000226 /* Reports.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000126 /* Reports.swift */; };
 		A10000000000000000000223 /* Assignment.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000123 /* Assignment.swift */; };
 		A10000000000000000000216 /* WidgetShared.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000116 /* WidgetShared.swift */; };
 		A10000000000000000000217 /* WidgetSnapshotWriter.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000117 /* WidgetSnapshotWriter.swift */; };
@@ -43,6 +45,8 @@
 
 /* Begin PBXFileReference section */
 		A10000000000000000000124 /* AssignmentsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssignmentsView.swift; sourceTree = "<group>"; };
+		A10000000000000000000125 /* Events.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Events.swift; sourceTree = "<group>"; };
+		A10000000000000000000126 /* Reports.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Reports.swift; sourceTree = "<group>"; };
 		A10000000000000000000123 /* Assignment.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Assignment.swift; sourceTree = "<group>"; };
 		A10000000000000000000116 /* WidgetShared.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetShared.swift; sourceTree = "<group>"; };
 		A10000000000000000000117 /* WidgetSnapshotWriter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetSnapshotWriter.swift; sourceTree = "<group>"; };
@@ -148,6 +152,8 @@
 				A10000000000000000000122 /* TimetableScanView.swift */,
 				A10000000000000000000124 /* AssignmentsView.swift */,
 				A10000000000000000000123 /* Assignment.swift */,
+				A10000000000000000000126 /* Reports.swift */,
+				A10000000000000000000125 /* Events.swift */,
 				A10000000000000000000120 /* AttendSmartly.entitlements */,
 			);
 		};
@@ -358,6 +364,8 @@
 			A10000000000000000000222 /* TimetableScanView.swift in Sources */,
 			A10000000000000000000224 /* AssignmentsView.swift in Sources */,
 			A10000000000000000000223 /* Assignment.swift in Sources */,
+			A10000000000000000000226 /* Reports.swift in Sources */,
+			A10000000000000000000225 /* Events.swift in Sources */,
 		); runOnlyForDeploymentPostprocessing = 0; };
 		B20000000000000000000022 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (
 			B20000000000000000000001 /* AttendSmartlyTests.swift in Sources */,
