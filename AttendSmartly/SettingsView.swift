@@ -87,6 +87,8 @@ struct SettingsView: View {
                     Text("Class reminders arrive before each timetable class (10 minutes by default). Assignment reminders arrive at 6 PM the day before, 9 AM on the due day, and an hour before it's due.")
                 }
 
+                AutoAttendanceSettingsSection()
+
                 Section {
                     Stepper(
                         "Deadline: \(assignmentDeadlineDays) \(assignmentDeadlineDays == 1 ? "day" : "days")",

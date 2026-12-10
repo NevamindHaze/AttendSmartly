@@ -22,6 +22,8 @@ struct AttendSmartlyApp: App {
         } catch {
             fatalError("Could not create the data store: \(error)")
         }
+        // Early, so a region event that relaunched the app in the background reaches the delegate.
+        AutoAttendance.shared.start(container)
     }
 
     var body: some Scene {

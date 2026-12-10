@@ -196,8 +196,11 @@ struct ContentView: View {
             switch phase {
             case .active:
                 AutoBackup.runIfDue(context)
+                AutoAttendance.shared.refresh()
             case .background:
                 WidgetSnapshotWriter.update(context)
+                // Picks up classroom and timetable edits made while the app was open.
+                AutoAttendance.shared.refresh()
             default:
                 break
             }

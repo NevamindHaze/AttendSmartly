@@ -35,6 +35,8 @@ struct BSubject: Codable {
     var attendanceUnitMinutes: Int?
     var defaultAttendanceUnits: Int?
     var defaultReminderMinutes: Int?
+    var latitude: Double?
+    var longitude: Double?
     var locationRadiusMeters: Int?
     var createdAt: Int64?
     var updatedAt: Int64?
@@ -55,7 +57,12 @@ struct BEntry: Codable {
     var notes: String?
     var isActive: Bool?
     var reminderMinutes: Int?
+    var latitude: Double?
+    var longitude: Double?
     var locationRadiusMeters: Int?
+    var autoMarkWindowStart: String?
+    var autoMarkWindowEnd: String?
+    var autoMarkRequiredMinutes: Int?
     var createdAt: Int64?
     var updatedAt: Int64?
 }
@@ -171,6 +178,12 @@ enum BackupService {
         return v.isEmpty ? fallback : v
     }
 
+    /// A valid latitude/longitude pair, or nil (port of the Android import check).
+    private static func coordinate(_ lat: Double?, _ lng: Double?) -> (Double, Double)? {
+        guard let lat, let lng, lat.isFinite, lng.isFinite, (-90...90).contains(lat), (-180...180).contains(lng) else { return nil }
+        return (lat, lng)
+    }
+
     private static func date(fromMillis ms: Int64?) -> Date {
         guard let ms = ms, ms > 0 else { return Date() }
         return Date(timeIntervalSince1970: Double(ms) / 1000)
@@ -256,6 +269,8 @@ enum BackupService {
             if let v = b.attendanceUnitMinutes, v > 0 { s.attendanceUnitMinutes = v }
             if let v = b.defaultAttendanceUnits, v > 0 { s.defaultAttendanceUnits = v }
             if let v = b.defaultReminderMinutes, v >= 0 { s.defaultReminderMinutes = v }
+            if let site = coordinate(b.latitude, b.longitude) { (s.latitude, s.longitude) = site }
+            s.locationRadiusMeters = ClassroomRadius.clamp(b.locationRadiusMeters)
             s.createdAt = date(fromMillis: b.createdAt)
             context.insert(s)
             subjectMap[b.id ?? -(i + 1)] = s
@@ -286,6 +301,14 @@ enum BackupService {
             e.notes = text(b.notes)
             e.isActive = b.isActive ?? true
             e.reminderMinutes = max(0, b.reminderMinutes ?? 10)
+            if let site = coordinate(b.latitude, b.longitude) { (e.latitude, e.longitude) = site }
+            e.locationRadiusMeters = ClassroomRadius.clamp(b.locationRadiusMeters)
+            if let ws = b.autoMarkWindowStart.flatMap(EventOverlap.minutes),
+               let we = b.autoMarkWindowEnd.flatMap(EventOverlap.minutes) {
+                e.autoMarkWindowStart = AutoAttendanceWindow.hhmm(ws)
+                e.autoMarkWindowEnd = AutoAttendanceWindow.hhmm(we)
+            }
+            if let v = b.autoMarkRequiredMinutes, v > 0 { e.autoMarkRequiredMinutes = v }
             context.insert(e)
             e.subject = subject
             entryMap[b.id ?? -(i + 1)] = e
@@ -309,6 +332,7 @@ enum BackupService {
             )
             s.notes = text(b.notes)
             s.isRescheduled = b.isRescheduled ?? false
+            s.autoMarked = b.autoMarked ?? false
             s.createdAt = date(fromMillis: b.createdAt)
             if let eid = b.timetableEntryId { s.timetableEntryID = entryMap[eid]?.id }
             context.insert(s)
@@ -437,7 +461,8 @@ enum BackupService {
                 attendanceUnitMinutes: s.attendanceUnitMinutes,
                 defaultAttendanceUnits: s.defaultAttendanceUnits,
                 defaultReminderMinutes: s.defaultReminderMinutes,
-                locationRadiusMeters: 50,
+                latitude: s.latitude, longitude: s.longitude,
+                locationRadiusMeters: s.locationRadiusMeters,
                 createdAt: millis(s.createdAt), updatedAt: now
             )
         }
@@ -450,7 +475,10 @@ enum BackupService {
                 startTime: e.startTime, endTime: e.endTime, startDate: e.startDate, endDate: e.endDate,
                 repeatType: e.repeatType, attendanceUnitCount: e.attendanceUnitCount,
                 roomOverride: e.roomOverride, teacherOverride: e.teacherOverride, notes: e.notes,
-                isActive: e.isActive, reminderMinutes: e.reminderMinutes, locationRadiusMeters: 50,
+                isActive: e.isActive, reminderMinutes: e.reminderMinutes,
+                latitude: e.latitude, longitude: e.longitude, locationRadiusMeters: e.locationRadiusMeters,
+                autoMarkWindowStart: e.autoMarkWindowStart, autoMarkWindowEnd: e.autoMarkWindowEnd,
+                autoMarkRequiredMinutes: e.autoMarkRequiredMinutes,
                 createdAt: now, updatedAt: now
             )
         }
@@ -463,7 +491,7 @@ enum BackupService {
                 timetableEntryId: s.timetableEntryID.flatMap { entryIds[$0] },
                 sessionDate: s.sessionDate, startTime: s.startTime, endTime: s.endTime,
                 expectedUnitCount: s.expectedUnitCount, notes: s.notes,
-                isRescheduled: s.isRescheduled, autoMarked: false,
+                isRescheduled: s.isRescheduled, autoMarked: s.autoMarked,
                 createdAt: millis(s.createdAt), updatedAt: now
             )
         }

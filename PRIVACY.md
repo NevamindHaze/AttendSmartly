@@ -17,6 +17,7 @@ Nothing is uploaded, synced or shared by the app.
 
 - **Notifications** (optional): used only to remind you before classes. Reminders are scheduled locally on the device.
 - **Photos** (optional): when you choose a profile photo, iOS shows its own picker and gives the app only the photo you select.
+- **Location** (optional): used to save where a classroom is and, if you turn on GPS auto-attendance, to check that you're inside it during class. With "Always" access iOS wakes the app near a saved classroom. Locations are compared on the device and never stored as a history or sent anywhere; only the classroom coordinates you save are kept, and they're included in backups.
 - **Files**: used only when you import or export a backup. You choose where backups are saved.
 
 ## Backups

@@ -41,6 +41,10 @@ final class Subject {
     var attendanceUnitMinutes: Int = 60
     var defaultAttendanceUnits: Int = 1
     var defaultReminderMinutes: Int = 10
+    /// Classroom location for GPS auto-attendance.
+    var latitude: Double?
+    var longitude: Double?
+    var locationRadiusMeters: Int = 50
     var createdAt: Date = Date()
 
     @Relationship(deleteRule: .cascade, inverse: \TimetableEntry.subject)
@@ -70,6 +74,14 @@ final class TimetableEntry {
     var notes: String = ""
     var isActive: Bool = true
     var reminderMinutes: Int = 10
+    /// This class's own classroom; nil uses the subject's.
+    var latitude: Double?
+    var longitude: Double?
+    var locationRadiusMeters: Int = 50
+    /// Optional HH:mm check window inside the class, and the minutes to stay in it (nil uses Settings).
+    var autoMarkWindowStart: String?
+    var autoMarkWindowEnd: String?
+    var autoMarkRequiredMinutes: Int?
     var subject: Subject?
 
     init() {}
@@ -85,6 +97,8 @@ final class AttendanceSession {
     var notes: String = ""
     var isRescheduled: Bool = false
     var timetableEntryID: UUID?
+    /// Marked Present by GPS auto-attendance.
+    var autoMarked: Bool = false
     var createdAt: Date = Date()
     var subject: Subject?
 

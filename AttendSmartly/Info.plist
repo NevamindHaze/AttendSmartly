@@ -6,5 +6,13 @@
 	<true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>AttendSmartly uses your location to save where a classroom is and to check you're in it during class.</string>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>With “Always” access, AttendSmartly can mark you present when you're in your classroom during class, even while the app is closed. Your location stays on this iPhone.</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>location</string>
+	</array>
 </dict>
 </plist>
