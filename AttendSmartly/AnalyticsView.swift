@@ -65,6 +65,14 @@ struct AnalyticsView: View {
         let lowest = ranked.count > 1 ? ranked.last : nil
         let totalSafe = tracked.map { $0.summary.safeBunks }.reduce(0, +)
         let trend = weeklyTrend(sessions)
+        let vcp = Subject.course(Self.combinedCourse, in: active)
+        let vcpSummary = AttendanceCalculator.summary(
+            statuses: vcp.flatMap { subject in
+                subject.sessions.filter { semester.includes($0.sessionDate) }.flatMap { $0.units.map { $0.status } }
+            },
+            // The strictest goal among its subjects, so the combined figure never looks safer than it is.
+            target: vcp.map(\.targetPercentage).max() ?? 75
+        )
 
         NavigationStack {
             ScrollView {
@@ -79,6 +87,9 @@ struct AnalyticsView: View {
                 } else {
                     VStack(alignment: .leading, spacing: 14) {
                         overallCard(overall, statuses: allStatuses)
+                        if vcp.count > 1 && vcpSummary.conducted > 0 {
+                            combinedCard(vcpSummary, subjectCount: vcp.count)
+                        }
                         HStack(spacing: 12) {
                             if let best {
                                 highlightTile("Best", best, symbol: "trophy.fill", color: Pastel.mint)
@@ -132,6 +143,27 @@ struct AnalyticsView: View {
                     .font(.caption)
                     .foregroundStyle(Pastel.ink.opacity(0.65))
             }
+        }
+    }
+
+    /// VCP-II is split into several lab subjects, but its attendance is judged as one course.
+    static let combinedCourse = "VCP-II"
+
+    private func combinedCard(_ summary: AttendanceSummary, subjectCount: Int) -> some View {
+        card(Pastel.status(summary)) {
+            HStack(alignment: .top) {
+                heading("\(Self.combinedCourse) combined",
+                        "\(subjectCount) subjects · \(summary.present) of \(summary.conducted) units attended")
+                Spacer()
+                Text("\(Int(summary.percentage.rounded()))%")
+                    .font(.system(size: 32, weight: .heavy, design: .rounded))
+                    .foregroundStyle(Pastel.ink)
+                    .monospacedDigit()
+            }
+            Text(summary.message)
+                .font(.subheadline)
+                .foregroundStyle(Pastel.ink.opacity(0.75))
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 

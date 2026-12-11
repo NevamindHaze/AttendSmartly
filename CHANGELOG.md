@@ -4,7 +4,7 @@ Builds are published to the SideStore source as version `1.0.<build number>`.
 
 ## December 2026: combined course attendance
 
-- The Subjects list shows a combined percentage for subjects that share a first word, such as all the VCP-II labs, above the individual subjects.
+- Analytics shows a combined VCP-II percentage across all the VCP-II subjects (labs included).
 
 ## December 2026: sync with Android core v4
 
