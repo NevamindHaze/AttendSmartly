@@ -566,11 +566,9 @@ final class AttendSmartlyTests: XCTestCase {
         XCTAssertEqual(try TimetableEntry.syncSessionSubjects(in: context), 0)
     }
 
-    func testSubjectsSharingAFirstWordFormACourse() {
-        let subjects = ["VCP-II VSR Lab", "vcp-ii Gynae", "VCP-II", "VPP-II", "Anatomy"].map(Subject.init(name:))
-        let groups = Subject.courseGroups(subjects)
-        XCTAssertEqual(groups.map(\.name), ["VCP-II"])
-        XCTAssertEqual(groups.first?.subjects.count, 3)
+    func testCourseCollectsItsSubjectsOnly() {
+        let subjects = ["VCP-II VSR Lab", "vcp-ii Gynae", "VCP-II", "VCP-III Lab", "VSR", "VSR Lab"].map(Subject.init(name:))
+        XCTAssertEqual(Subject.course("VCP-II", in: subjects).map(\.name), ["VCP-II VSR Lab", "vcp-ii Gynae", "VCP-II"])
     }
 
     private func makeContainer() throws -> ModelContainer {

@@ -88,16 +88,12 @@ final class TimetableEntry {
 }
 
 extension Subject {
-    /// Subjects whose names share a first word ("VCP-II VSR Lab", "VCP-II Gynae") form one course.
-    /// Only courses with two or more subjects are returned, sorted by name.
-    static func courseGroups(_ subjects: [Subject]) -> [(name: String, subjects: [Subject])] {
-        func firstWord(_ s: Subject) -> String {
-            s.name.split(whereSeparator: \.isWhitespace).first.map(String.init) ?? ""
+    /// The subjects of one course: those whose name starts with the course name as a whole word
+    /// ("VCP-II VSR Lab", "VCP-II Gynae", "VCP-II"), ignoring case.
+    static func course(_ name: String, in subjects: [Subject]) -> [Subject] {
+        subjects.filter {
+            $0.name.split(whereSeparator: \.isWhitespace).first?.caseInsensitiveCompare(name) == .orderedSame
         }
-        return Dictionary(grouping: subjects) { firstWord($0).lowercased() }
-            .filter { !$0.key.isEmpty && $0.value.count > 1 }
-            .map { (name: firstWord($0.value[0]), subjects: $0.value) }
-            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 }
 
