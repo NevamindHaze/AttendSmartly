@@ -467,6 +467,37 @@ final class AttendSmartlyTests: XCTestCase {
         XCTAssertTrue(try context.fetch(FetchDescriptor<AttendedEvent>()).isEmpty)
     }
 
+    func testRenamingAnEventUpdatesItsClassNotes() throws {
+        let context = ModelContext(try makeContainer())
+        let day = try makeDate("2026-10-26")
+        let subject = Subject(name: "Physics")
+        context.insert(subject)
+        let e = TimetableEntry()
+        e.dayOfWeek = DateUtils.dayOfWeek(day)
+        context.insert(e)
+        e.subject = subject
+        let event = AttendedEvent(date: "2026-10-26", title: "Tech Fest", startTime: "09:00", endTime: "12:00")
+        context.insert(event)
+        try EventService.apply(event, previous: nil, overrideMarks: false, in: context)
+
+        let before = EventService.Window(date: event.date, start: event.startTime, end: event.endTime, title: event.title)
+        event.title = "Hackathon"
+        try EventService.apply(event, previous: before, overrideMarks: false, in: context)
+        let session = try XCTUnwrap(try context.fetch(FetchDescriptor<AttendanceSession>()).first)
+        XCTAssertEqual(session.notes, "Event: Hackathon")
+        XCTAssertEqual(session.units.map(\.status), [.eventAttended])
+    }
+
+    func testDuplicateAssignmentsInOneBackupImportOnce() throws {
+        let context = ModelContext(try makeContainer())
+        let row = #"{"title":"Lab record","dueDate":1793000000000,"kind":"Assignment","number":0}"#
+        let json = #"{"subjects":[],"assignments":["# + row + "," + row + "]}"
+        let result = try BackupService.importData(Data(json.utf8), into: context, replaceExisting: false)
+        XCTAssertEqual(result.assignments, 1)
+        XCTAssertEqual(result.alreadyPresent, 1)
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<Assignment>()), 1)
+    }
+
     func testAndroidHolidayRangesEventsAndLabSubjectsImport() throws {
         let context = ModelContext(try makeContainer())
         let existing = Subject(name: "DAA")

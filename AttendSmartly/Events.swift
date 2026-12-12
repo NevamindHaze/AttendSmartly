@@ -47,6 +47,10 @@ enum EventService {
     static func apply(_ event: AttendedEvent, previous: Window?, overrideMarks: Bool, in context: ModelContext) throws -> Int {
         if let previous, previous.date != event.date || previous.start != event.startTime || previous.end != event.endTime {
             try revert(previous, excluding: nil, in: context)
+        } else if let previous, previous.title != event.title {
+            for session in try sessionsOn(event.date, in: context) where session.notes == "Event: \(previous.title)" {
+                session.notes = "Event: \(event.title)"
+            }
         }
         guard EventOverlap.isValidWindow(event.startTime, event.endTime),
               let day = DateUtils.date(fromISO: event.date) else {
@@ -322,6 +326,8 @@ struct EventEditorView: View {
             try EventService.apply(target, previous: previous, overrideMarks: overrideMarks, in: context)
             dismiss()
         } catch {
+            // Drop the unsaved edits so a later save elsewhere can't store a half-applied event.
+            context.rollback()
             errorText = error.localizedDescription
         }
     }

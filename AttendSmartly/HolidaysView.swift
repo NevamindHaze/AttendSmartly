@@ -107,7 +107,7 @@ struct AddHolidayView: View {
         var day = calendar.startOfDay(for: date)
         let last = multiDay ? max(calendar.startOfDay(for: endDate), day) : day
         var created = 0
-        while day <= last && created < 60 {
+        while day <= last && created < 366 {
             context.insert(Holiday(date: DateUtils.isoString(day), title: name))
             created += 1
             guard let next = calendar.date(byAdding: .day, value: 1, to: day) else { break }

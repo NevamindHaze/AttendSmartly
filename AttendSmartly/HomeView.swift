@@ -489,6 +489,8 @@ private struct ClassCard: View {
                 Menu {
                     Button(event == nil ? "Log event…" : "Edit event…", systemImage: "star", action: onLogEvent)
                     Button("Reschedule…", systemImage: "calendar.badge.clock", action: onReschedule)
+                        // Already moved: rescheduling again would add a second makeup class.
+                        .disabled(row.session?.isRescheduledAway == true)
                     Button("Cancel class", systemImage: "xmark.circle", role: .destructive, action: onCancel)
                 } label: {
                     Image(systemName: "ellipsis")
