@@ -388,7 +388,7 @@ enum BackupService {
             result.events += 1
         }
 
-        let existingAssignments = Set(try context.fetch(FetchDescriptor<Assignment>()).map {
+        var existingAssignments = Set(try context.fetch(FetchDescriptor<Assignment>()).map {
             key($0.displayTitle) + "|" + String(Int64($0.dueDate.timeIntervalSince1970 / 60))
         })
         for b in backup.assignments ?? [] {
@@ -398,7 +398,7 @@ enum BackupService {
             guard !title.isEmpty || number > 0, let dueMillis = b.dueDate, dueMillis > 0 else { result.skipped += 1; continue }
             let due = date(fromMillis: dueMillis)
             let shown = AssignmentKind.display(kind: kind, number: number, title: title)
-            if existingAssignments.contains(key(shown) + "|" + String(Int64(due.timeIntervalSince1970 / 60))) {
+            guard existingAssignments.insert(key(shown) + "|" + String(Int64(due.timeIntervalSince1970 / 60))).inserted else {
                 result.alreadyPresent += 1
                 continue
             }

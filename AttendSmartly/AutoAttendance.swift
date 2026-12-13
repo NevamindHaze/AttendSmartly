@@ -110,10 +110,11 @@ final class AutoAttendance: NSObject, ObservableObject, CLLocationManagerDelegat
 
         var wanted: [String: CLCircularRegion] = [:]
         for site in Self.sitesByNextClass(in: container.mainContext) where wanted.count < Self.maxRegions {
-            let id = Self.regionPrefix + String(format: "%.5f,%.5f", site.center.latitude, site.center.longitude)
-            guard wanted[id] == nil else { continue }
             // iOS clamps a radius above maximumRegionMonitoringDistance itself.
             let radius = max(Double(site.radius), Self.minimumRegionRadius)
+            // The radius is part of the id, so a changed radius replaces the watched region.
+            let id = Self.regionPrefix + String(format: "%.5f,%.5f,%.0f", site.center.latitude, site.center.longitude, radius)
+            guard wanted[id] == nil else { continue }
             let region = CLCircularRegion(center: site.center, radius: radius, identifier: id)
             region.notifyOnEntry = true
             region.notifyOnExit = true
